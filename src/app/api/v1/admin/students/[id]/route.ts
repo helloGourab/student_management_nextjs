@@ -1,3 +1,4 @@
+// src/app/api/v1/admin/students/[id]/route.ts
 import { NextResponse } from "next/server";
 import { requireRole } from "@/middleware/role";
 import prisma from "@/lib/prisma";

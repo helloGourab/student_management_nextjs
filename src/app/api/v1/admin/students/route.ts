@@ -1,3 +1,4 @@
+// src/app/api/v1/admin/students/route.ts
 import { NextResponse } from "next/server";
 import { requireRole } from "@/middleware/role";
 import prisma from "@/lib/prisma";
@@ -6,7 +7,7 @@ import { Prisma } from "@prisma/client";
 import type { User as ClerkUser } from "@clerk/backend";
 
 // POST /api/v1/admin/students → Admin creates a new Student
-export const POST = async (req) => {
+export const POST = requireRole(["ADMIN"], async (req) => {
   const body = await req.json();
   const { email, password, name, departmentId } = body;
 

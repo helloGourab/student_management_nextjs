@@ -1,0 +1,5 @@
+- params should be awaited admin/student/[id]
+- follow proper next js structure
+- sync clerk and db users edit webhooks
+- add more endpoints
+- admin sign up 
