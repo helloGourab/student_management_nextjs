@@ -1,7 +1,7 @@
 // components/Admin/StudentForm.tsx
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
@@ -33,18 +33,25 @@ export default function StudentForm({
   const [departments, setDepartments] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Fetch departments once
-  const fetchDepartments = async () => {
-    if (departments.length > 0) return;
-    try {
-      const res = await fetch("/api/v1/departments"); // make sure you add this endpoint
-      const data = await res.json();
-      setDepartments(data.departments || []);
-    } catch (err) {
-      console.error("Failed to fetch departments", err);
-    }
-  };
-  if (departments.length === 0) fetchDepartments();
+  // Fetch departments on mount
+  useEffect(() => {
+    const fetchDepartments = async () => {
+      try {
+        const res = await fetch("/api/v1/departments");
+        const data = await res.json();
+        const deps = data.departments || [];
+        setDepartments(deps);
+        
+        // Auto-select the first department if not editing and deps are available
+        if (deps.length > 0 && !departmentId) {
+          setDepartmentId(deps[0].id);
+        }
+      } catch (err) {
+        console.error("Failed to fetch departments", err);
+      }
+    };
+    fetchDepartments();
+  }, [departmentId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,12 +73,15 @@ export default function StudentForm({
         body: JSON.stringify(body),
       });
 
-      if (!res.ok) throw new Error("Failed to save student");
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || "Failed to save student");
+      }
 
       onSubmitSuccess();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      alert("Something went wrong");
+      alert(err.message || "Something went wrong");
     } finally {
       setLoading(false);
     }

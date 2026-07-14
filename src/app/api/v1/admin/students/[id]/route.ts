@@ -9,8 +9,8 @@ type Params = { id: string };
 // GET /api/v1/admin/students/:id → Admin fetches a single Student profile
 export const GET = requireRole(
   ["ADMIN"],
-  async (_req, { params }: { params: Params }) => {
-    const userId = params.id;
+  async (_req, { params }: { params: Promise<Params> }) => {
+    const { id: userId } = await params;
 
     try {
       const student = await prisma.student.findUnique({
@@ -51,8 +51,8 @@ export const GET = requireRole(
 // PUT /api/v1/admin/students/:id → Admin updates a Student profile
 export const PUT = requireRole(
   ["ADMIN"],
-  async (req, { params }: { params: Params }) => {
-    const userId = params.id;
+  async (req, { params }: { params: Promise<Params> }) => {
+    const { id: userId } = await params;
     const body = await req.json();
     const { name, departmentId } = body;
 
@@ -98,8 +98,8 @@ export const PUT = requireRole(
 // DELETE /api/v1/admin/students/:id → Admin deletes a Student
 export const DELETE = requireRole(
   ["ADMIN"],
-  async (_req, { params }: { params: Params }) => {
-    const userId = params.id;
+  async (_req, { params }: { params: Promise<Params> }) => {
+    const { id: userId } = await params;
 
     try {
       // 1. Start a transaction to ensure all related DB records are deleted

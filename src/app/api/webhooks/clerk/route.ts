@@ -68,22 +68,44 @@ export async function POST(req: NextRequest) {
     const name = `${evt.data.first_name || ""} ${
       evt.data.last_name || ""
     }`.trim();
-    // Default new users (who didn't sign up via the Admin flow) to STAFF role
-    const role =
-      (evt.data.public_metadata.role as string | undefined) || "STAFF";
+    // Default new users to STUDENT role since STAFF doesn't exist
+    const rawRole = (evt.data.public_metadata.role as string | undefined) || "STUDENT";
+    const role = (rawRole.toUpperCase() === "ADMIN" ? "ADMIN" : "STUDENT") as "ADMIN" | "STUDENT";
 
     try {
-      const dbUser = await prisma.user.create({
-        data: {
-          id: id!,
-          email: email,
-          name: name,
-          role: role.toUpperCase(), // Match your Prisma Enum (ADMIN, STAFF)
-        },
-      });
-      console.log(
-        `[CLERK WEBHOOK SUCCESS] User ${id} created in Postgres with role ${dbUser.role}.`
-      );
+      if (role === "ADMIN") {
+        const [dbUser] = await prisma.$transaction([
+          prisma.user.create({
+            data: {
+              id: id!,
+              email: email,
+              role: "ADMIN",
+            },
+          }),
+          prisma.admin.create({
+            data: {
+              userId: id!,
+              name: name || email,
+            },
+          }),
+        ]);
+        console.log(
+          `[CLERK WEBHOOK SUCCESS] Admin user ${id} created in Postgres.`
+        );
+      } else {
+        // For STUDENT, we only create the base User record.
+        // Their Student profile is created during the onboarding process when they select a department.
+        const dbUser = await prisma.user.create({
+          data: {
+            id: id!,
+            email: email,
+            role: "STUDENT",
+          },
+        });
+        console.log(
+          `[CLERK WEBHOOK SUCCESS] Student user ${id} created in Postgres without profile.`
+        );
+      }
       return new Response("User Created", { status: 201 });
     } catch (dbError) {
       console.error(
@@ -101,7 +123,8 @@ export async function POST(req: NextRequest) {
     const name = `${evt.data.first_name || ""} ${
       evt.data.last_name || ""
     }`.trim();
-    const role = evt.data.public_metadata.role as string | undefined;
+    const rawRole = evt.data.public_metadata.role as string | undefined;
+    const role = rawRole ? ((rawRole.toUpperCase() === "ADMIN" ? "ADMIN" : "STUDENT") as "ADMIN" | "STUDENT") : undefined;
 
     if (!id)
       return NextResponse.json(
@@ -110,16 +133,31 @@ export async function POST(req: NextRequest) {
       );
 
     try {
-      const dbUser = await prisma.user.update({
-        where: { id: id },
-        data: {
-          ...(email && { email }),
-          ...(name && { name }),
-          ...(role && { role: role.toUpperCase() }),
-        },
+      await prisma.$transaction(async (tx) => {
+        // Update the base User details
+        await tx.user.update({
+          where: { id: id },
+          data: {
+            ...(email && { email }),
+            ...(role && { role }),
+          },
+        });
+
+        // Update name in profile tables if provided
+        if (name) {
+          await tx.admin.updateMany({
+            where: { userId: id },
+            data: { name },
+          });
+          await tx.student.updateMany({
+            where: { userId: id },
+            data: { name },
+          });
+        }
       });
+
       console.log(
-        `[CLERK WEBHOOK SUCCESS] User ${id} updated in Postgres. New role: ${dbUser.role}.`
+        `[CLERK WEBHOOK SUCCESS] User ${id} updated in Postgres.`
       );
       return new Response("User Updated", { status: 200 });
     } catch (dbError) {
@@ -141,20 +179,18 @@ export async function POST(req: NextRequest) {
       );
 
     try {
-      // Cascade delete is crucial here. Delete related records first if necessary.
-      // Your schema links Student to User, so handle Student deletion first.
-      await prisma.student.deleteMany({
-        where: { createdById: id },
-      });
-
-      await prisma.user.delete({ where: { id: id } });
+      // Cascade delete: delete related profiles first, then User
+      await prisma.$transaction([
+        prisma.admin.deleteMany({ where: { userId: id } }),
+        prisma.student.deleteMany({ where: { userId: id } }),
+        prisma.user.deleteMany({ where: { id: id } }),
+      ]);
 
       console.log(
         `[CLERK WEBHOOK SUCCESS] User ${id} and related data deleted from Postgres.`
       );
       return new Response("User Deleted", { status: 200 });
     } catch (dbError) {
-      // Log error but return 200/202 to Clerk to prevent retries if DB record was already gone.
       console.warn(
         `[CLERK WEBHOOK DB WARN] Failed to fully delete user ${id} (record might not exist):`,
         dbError

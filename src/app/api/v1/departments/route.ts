@@ -7,7 +7,7 @@ import prisma from "@/lib/prisma";
 export const GET = requireAuth(async () => {
   try {
     // Fetch all departments
-    const departments = await prisma.department.findMany({
+    let departments = await prisma.department.findMany({
       select: {
         id: true,
         name: true,
@@ -15,6 +15,28 @@ export const GET = requireAuth(async () => {
       },
       orderBy: { name: "asc" },
     });
+
+    // Auto-seed default departments if none exist
+    if (departments.length === 0) {
+      await prisma.department.createMany({
+        data: [
+          { name: "Computer Science" },
+          { name: "Electrical Engineering" },
+          { name: "Information Technology" },
+          { name: "Mechanical Engineering" },
+        ],
+      });
+      
+      // Refetch
+      departments = await prisma.department.findMany({
+        select: {
+          id: true,
+          name: true,
+          createdAt: true,
+        },
+        orderBy: { name: "asc" },
+      });
+    }
 
     console.log(
       `[API v1/departments GET] Successfully returned ${departments.length} departments.`

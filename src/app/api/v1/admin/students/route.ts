@@ -21,16 +21,29 @@ export const POST = requireRole(["ADMIN"], async (req) => {
     );
   }
 
-  let clerkUser: ClerkUser;
+  let clerkUser: ClerkUser | undefined = undefined;
   try {
-    // 1. Create Clerk user with required metadata (role)
+    // Generate a clean, unique username from email
+    const cleanEmailPrefix = email.split("@")[0].replace(/[^a-zA-Z0-9_]/g, "");
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+    const generatedUsername = `${cleanEmailPrefix}_${randomSuffix}`;
+
+    // Split name into first and last name
+    const nameParts = name.trim().split(/\s+/);
+    const firstName = nameParts[0] || "";
+    const lastName = nameParts.slice(1).join(" ") || "";
+
+    // 1. Create Clerk user with required username, names, and metadata (role)
     clerkUser = await clerkClient.users.createUser({
       emailAddress: [email],
+      username: generatedUsername,
+      firstName,
+      lastName,
       password,
       publicMetadata: { role: "STUDENT" },
     });
     console.log(
-      `[API v1/admin/students POST] Clerk user created: ${clerkUser.id}`
+      `[API v1/admin/students POST] Clerk user created: ${clerkUser.id} with username ${generatedUsername}`
     );
 
     const userId = clerkUser.id;
@@ -70,7 +83,7 @@ export const POST = requireRole(["ADMIN"], async (req) => {
       },
       { status: 201 }
     );
-  } catch (error) {
+  } catch (error: any) {
     console.error(
       "[API v1/admin/students POST] Error creating student:",
       error
@@ -78,12 +91,21 @@ export const POST = requireRole(["ADMIN"], async (req) => {
 
     // Attempt to clean up the Clerk user if the DB transaction fails
     if (clerkUser) {
-      await clerkClient.users.deleteUser(clerkUser.id).catch((e) => {
+      const clerkUserId = clerkUser.id;
+      await clerkClient.users.deleteUser(clerkUserId).catch((e) => {
         console.error(
-          `[API v1/admin/students POST] CRITICAL: Failed to clean up Clerk user ${clerkUser.id}`,
+          `[API v1/admin/students POST] CRITICAL: Failed to clean up Clerk user ${clerkUserId}`,
           e
         );
       });
+    }
+
+    // Check for Clerk API response errors and return detailed messages
+    if (error && typeof error === "object" && "errors" in error) {
+      const clerkErrors = error.errors;
+      console.error("[Clerk API Error details]:", JSON.stringify(clerkErrors, null, 2));
+      const message = clerkErrors.map((e: any) => e.longMessage || e.message).join(", ");
+      return NextResponse.json({ error: `Clerk Error: ${message}` }, { status: 422 });
     }
 
     if (error instanceof Prisma.PrismaClientKnownRequestError) {

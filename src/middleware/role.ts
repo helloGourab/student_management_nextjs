@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { currentUser } from "@clerk/nextjs/server";
 import { AppRouteHandler } from "./auth";
 
-export function requireRole<Params = Record<string, string>>(
+export function requireRole<Params = any>(
   allowedRoles: string[],
   handler: AppRouteHandler<Params>
 ): AppRouteHandler<Params> {
